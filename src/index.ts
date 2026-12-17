@@ -9,7 +9,7 @@ import { WeeklyProvider } from "./segments/weekly.js";
 import { Renderer } from "./renderer.js";
 import { getEnvironmentInfo } from "./utils/environment.js";
 import { readHookData } from "./utils/claude-hook.js";
-import { resolveUsage } from "./utils/usage.js";
+import { usageFromRateLimits } from "./utils/usage.js";
 import { debug } from "./utils/logger.js";
 
 // Untracked, per-box theme override. Lets the statusline follow OS dark/light
@@ -45,14 +45,8 @@ async function main(): Promise<void> {
     const envInfo = getEnvironmentInfo(hookData, config.context?.maxTokens);
     debug("Environment info:", JSON.stringify(envInfo));
 
-    // Usage per window: this session's own stdin `rate_limits` when usable,
-    // else the OAuth path (see resolveUsage).
-    const { usage, trendInfo, authFailing } = await resolveUsage(hookData?.rate_limits, {
-      pollInterval: config.budget?.pollInterval ?? 15,
-      showTrend: config.showTrend ?? false,
-      fiveHour: config.block?.enabled ?? false,
-      sevenDay: config.weekly?.enabled ?? false,
-    });
+    // The budget windows come only from this session's stdin `rate_limits`.
+    const usage = usageFromRateLimits(hookData?.rate_limits);
 
     const blockInfo = config.block?.enabled ? new BlockProvider().getBlockInfo(usage) : null;
     const weeklyInfo = config.weekly?.enabled
@@ -66,11 +60,10 @@ async function main(): Promise<void> {
 
     debug("Block info:", JSON.stringify(blockInfo));
     debug("Weekly info:", JSON.stringify(weeklyInfo));
-    debug("Trend info:", JSON.stringify(trendInfo));
 
     // Render output
     const renderer = new Renderer(config);
-    const output = renderer.render(blockInfo, weeklyInfo, envInfo, trendInfo, authFailing);
+    const output = renderer.render(blockInfo, weeklyInfo, envInfo);
 
     if (output) {
       process.stdout.write(output);

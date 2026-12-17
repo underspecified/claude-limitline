@@ -4,15 +4,11 @@ import { type LimitlineConfig, type SegmentName } from "./config/index.js";
 import { type BlockInfo } from "./segments/block.js";
 import { type WeeklyInfo } from "./segments/weekly.js";
 import { type EnvironmentInfo } from "./utils/environment.js";
-import { type TrendInfo } from "./utils/oauth.js";
 import { getTerminalWidth } from "./utils/terminal.js";
 
 interface SymbolSet {
   block: string;
   weekly: string;
-  opus: string;
-  sonnet: string;
-  bottleneck: string;
   rightArrow: string;
   leftArrow: string;
   separator: string;
@@ -21,8 +17,6 @@ interface SymbolSet {
   context: string;
   progressFull: string;
   progressEmpty: string;
-  trendUp: string;
-  trendDown: string;
 }
 
 interface Segment {
@@ -34,8 +28,6 @@ interface RenderContext {
   blockInfo: BlockInfo | null;
   weeklyInfo: WeeklyInfo | null;
   envInfo: EnvironmentInfo;
-  trendInfo: TrendInfo | null;
-  authFailing: boolean;
   compact: boolean;
 }
 
@@ -56,9 +48,6 @@ export class Renderer {
     this.symbols = {
       block: symbolSet.block_cost,
       weekly: symbolSet.weekly_cost,
-      opus: symbolSet.opus_cost,
-      sonnet: symbolSet.sonnet_cost,
-      bottleneck: symbolSet.bottleneck,
       rightArrow: symbolSet.right,
       leftArrow: symbolSet.left,
       separator: symbolSet.separator,
@@ -67,8 +56,6 @@ export class Renderer {
       context: "◐",  // Half-filled circle for context
       progressFull: symbolSet.progress_full,
       progressEmpty: symbolSet.progress_empty,
-      trendUp: "↑",
-      trendDown: "↓",
     };
   }
 
@@ -101,19 +88,6 @@ export class Renderer {
       return mins > 0 ? `${hours}h${mins}m` : `${hours}h`;
     }
     return `${minutes}m`;
-  }
-
-  private getTrendSymbol(trend: "up" | "down" | "same" | null): string {
-    if (!this.config.showTrend) return "";
-    if (trend === "up") return this.symbols.trendUp;
-    if (trend === "down") return this.symbols.trendDown;
-    return "";
-  }
-
-  // Placeholder for a budget segment with no data. `auth!` means limitline's
-  // own OAuth credential has failed to refresh for a day.
-  private noData(ctx: RenderContext): string {
-    return ctx.authFailing ? "auth!" : "--";
   }
 
   private getColorsForPercent(percent: number, baseColors: SegmentColor): SegmentColor {
@@ -242,7 +216,7 @@ export class Renderer {
 
     if (ctx.blockInfo.percentUsed === null) {
       return {
-        text: ` ${icon} ${this.noData(ctx)} `,
+        text: ` ${icon} -- `,
         colors: this.theme.block,
       };
     }
@@ -253,16 +227,13 @@ export class Renderer {
     const barWidth = this.config.block.barWidth || 10;
     const showTime = this.config.block.showTimeRemaining ?? true;
 
-    // Get trend symbol
-    const trend = this.getTrendSymbol(ctx.trendInfo?.fiveHourTrend ?? null);
-
     let text: string;
 
     if (displayStyle === "bar" && !ctx.compact) {
       const bar = this.formatProgressBar(percent, barWidth);
-      text = `${bar} ${Math.round(percent)}%${trend}`;
+      text = `${bar} ${Math.round(percent)}%`;
     } else {
-      text = `${Math.round(percent)}%${trend}`;
+      text = `${Math.round(percent)}%`;
     }
 
     // Add time remaining if available and enabled (skip in compact mode)
@@ -277,13 +248,17 @@ export class Renderer {
     };
   }
 
-  private renderWeeklySimple(ctx: RenderContext): Segment | null {
-    const info = ctx.weeklyInfo!;
+  private renderWeekly(ctx: RenderContext): Segment | null {
+    if (!ctx.weeklyInfo || !this.config.weekly?.enabled) {
+      return null;
+    }
+
+    const info = ctx.weeklyInfo;
     const icon = this.usePowerline ? this.symbols.weekly : "WK";
 
     if (info.percentUsed === null) {
       return {
-        text: ` ${icon} ${this.noData(ctx)} `,
+        text: ` ${icon} -- `,
         colors: this.theme.weekly,
       };
     }
@@ -293,16 +268,13 @@ export class Renderer {
     const barWidth = this.config.weekly?.barWidth || 10;
     const showWeekProgress = this.config.weekly?.showWeekProgress ?? true;
 
-    // Get trend symbol
-    const trend = this.getTrendSymbol(ctx.trendInfo?.sevenDayTrend ?? null);
-
     let text: string;
 
     if (displayStyle === "bar" && !ctx.compact) {
       const bar = this.formatProgressBar(percent, barWidth);
-      text = `${bar} ${Math.round(percent)}%${trend}`;
+      text = `${bar} ${Math.round(percent)}%`;
     } else {
-      text = `${Math.round(percent)}%${trend}`;
+      text = `${Math.round(percent)}%`;
     }
 
     // Add week progress if enabled (skip in compact mode)
@@ -316,76 +288,6 @@ export class Renderer {
       text: ` ${icon} ${text} `,
       colors,
     };
-  }
-
-  private renderWeeklySmart(ctx: RenderContext): Segment | null {
-    const info = ctx.weeklyInfo!;
-    const overallIcon = this.usePowerline ? this.symbols.weekly : "All";
-    const sonnetIcon = this.usePowerline ? this.symbols.sonnet : "So";
-    const showWeekProgress = this.config.weekly?.showWeekProgress ?? true;
-
-    // Detect current model from environment
-    const currentModel = ctx.envInfo.model?.toLowerCase() ?? "";
-    const isSonnet = currentModel.includes("sonnet");
-
-    // If using Sonnet and we have Sonnet-specific data, show: Sonnet | Overall
-    if (isSonnet && info.sonnetPercentUsed !== null && info.percentUsed !== null) {
-      const sonnetTrend = this.getTrendSymbol(ctx.trendInfo?.sevenDaySonnetTrend ?? null);
-      const overallTrend = this.getTrendSymbol(ctx.trendInfo?.sevenDayTrend ?? null);
-
-      let text = `${sonnetIcon}${Math.round(info.sonnetPercentUsed)}%${sonnetTrend} | ${overallIcon}${Math.round(info.percentUsed)}%${overallTrend}`;
-
-      if (showWeekProgress && !ctx.compact) {
-        text += ` (wk ${info.weekProgressPercent}%)`;
-      }
-
-      // Use warning/critical colors based on highest percentage
-      const maxPercent = Math.max(info.sonnetPercentUsed, info.percentUsed);
-      const colors = this.getColorsForPercent(maxPercent, this.theme.weekly);
-
-      return {
-        text: ` ${text} `,
-        colors,
-      };
-    }
-
-    // For Opus, Haiku, or when no model-specific data: just show overall
-    if (info.percentUsed === null) {
-      return {
-        text: ` ${overallIcon} ${this.noData(ctx)} `,
-        colors: this.theme.weekly,
-      };
-    }
-
-    const trend = this.getTrendSymbol(ctx.trendInfo?.sevenDayTrend ?? null);
-    let text = `${overallIcon}${Math.round(info.percentUsed)}%${trend}`;
-
-    if (showWeekProgress && !ctx.compact) {
-      text += ` (wk ${info.weekProgressPercent}%)`;
-    }
-
-    const colors = this.getColorsForPercent(info.percentUsed, this.theme.weekly);
-
-    return {
-      text: ` ${text} `,
-      colors,
-    };
-  }
-
-  private renderWeekly(ctx: RenderContext): Segment | null {
-    if (!ctx.weeklyInfo || !this.config.weekly?.enabled) {
-      return null;
-    }
-
-    const viewMode = this.config.weekly?.viewMode ?? "simple";
-
-    switch (viewMode) {
-      case "smart":
-        return this.renderWeeklySmart(ctx);
-      case "simple":
-      default:
-        return this.renderWeeklySimple(ctx);
-    }
   }
 
   private renderContext(ctx: RenderContext): Segment | null {
@@ -425,17 +327,13 @@ export class Renderer {
   render(
     blockInfo: BlockInfo | null,
     weeklyInfo: WeeklyInfo | null,
-    envInfo: EnvironmentInfo,
-    trendInfo: TrendInfo | null = null,
-    authFailing: boolean = false
+    envInfo: EnvironmentInfo
   ): string {
     const compact = this.isCompactMode();
     const ctx: RenderContext = {
       blockInfo,
       weeklyInfo,
       envInfo,
-      trendInfo,
-      authFailing,
       compact,
     };
 

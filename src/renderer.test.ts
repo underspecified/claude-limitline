@@ -33,10 +33,6 @@ describe("Renderer", () => {
     weekProgressPercent: 75,
     resetAt: new Date(),
     isRealtime: true,
-    opusPercentUsed: null,
-    sonnetPercentUsed: null,
-    opusResetAt: null,
-    sonnetResetAt: null,
   };
 
   describe("render", () => {
@@ -167,60 +163,6 @@ describe("Renderer", () => {
     });
   });
 
-  describe("trend arrows", () => {
-    it("shows up arrow when usage is increasing", () => {
-      const config: LimitlineConfig = {
-        ...DEFAULT_CONFIG,
-        showTrend: true,
-      };
-      const renderer = new Renderer(config);
-      const trendInfo = {
-        fiveHourTrend: "up" as const,
-        sevenDayTrend: "same" as const,
-        sevenDayOpusTrend: null,
-        sevenDaySonnetTrend: null,
-      };
-      const output = renderer.render(defaultBlockInfo, defaultWeeklyInfo, defaultEnvInfo, trendInfo);
-
-      expect(output).toContain("↑");
-    });
-
-    it("shows down arrow when usage is decreasing", () => {
-      const config: LimitlineConfig = {
-        ...DEFAULT_CONFIG,
-        showTrend: true,
-      };
-      const renderer = new Renderer(config);
-      const trendInfo = {
-        fiveHourTrend: "down" as const,
-        sevenDayTrend: "down" as const,
-        sevenDayOpusTrend: null,
-        sevenDaySonnetTrend: null,
-      };
-      const output = renderer.render(defaultBlockInfo, defaultWeeklyInfo, defaultEnvInfo, trendInfo);
-
-      expect(output).toContain("↓");
-    });
-
-    it("does not show trend arrows when disabled", () => {
-      const config: LimitlineConfig = {
-        ...DEFAULT_CONFIG,
-        showTrend: false,
-      };
-      const renderer = new Renderer(config);
-      const trendInfo = {
-        fiveHourTrend: "up" as const,
-        sevenDayTrend: "up" as const,
-        sevenDayOpusTrend: null,
-        sevenDaySonnetTrend: null,
-      };
-      const output = renderer.render(defaultBlockInfo, defaultWeeklyInfo, defaultEnvInfo, trendInfo);
-
-      expect(output).not.toContain("↑");
-      expect(output).not.toContain("↓");
-    });
-  });
-
   describe("null data handling", () => {
     it("handles null block info", () => {
       const renderer = new Renderer(DEFAULT_CONFIG);
@@ -333,107 +275,25 @@ describe("Renderer", () => {
     });
   });
 
-  describe("weekly view modes", () => {
-    const weeklyInfoWithModelData: WeeklyInfo = {
-      percentUsed: 47,
-      weekProgressPercent: 75,
-      resetAt: new Date(),
-      isRealtime: true,
-      opusPercentUsed: 15,
-      sonnetPercentUsed: 7,
-      opusResetAt: new Date(),
-      sonnetResetAt: new Date(),
+  it("renders a leftover weekly viewMode: smart as the plain weekly view", () => {
+    const smart: LimitlineConfig = {
+      ...DEFAULT_CONFIG,
+      weekly: { ...DEFAULT_CONFIG.weekly, viewMode: "smart" } as LimitlineConfig["weekly"],
     };
 
-    it("shows only overall percentage in simple mode (default)", () => {
-      const config: LimitlineConfig = {
-        ...DEFAULT_CONFIG,
-        weekly: {
-          enabled: true,
-          viewMode: "simple",
-        },
-      };
-      const renderer = new Renderer(config);
-      const output = renderer.render(defaultBlockInfo, weeklyInfoWithModelData, defaultEnvInfo);
+    const output = new Renderer(smart).render(defaultBlockInfo, defaultWeeklyInfo, defaultEnvInfo);
 
-      expect(output).toContain("47%");
-      // Should not show Opus/Sonnet symbols
-      expect(output).not.toContain("◈");
-      expect(output).not.toContain("◇");
-    });
-
-    it("smart mode shows only overall when using Opus", () => {
-      const config: LimitlineConfig = {
-        ...DEFAULT_CONFIG,
-        weekly: {
-          enabled: true,
-          viewMode: "smart",
-        },
-      };
-      const renderer = new Renderer(config);
-      // defaultEnvInfo has model: "Opus 4.5"
-      const output = renderer.render(defaultBlockInfo, weeklyInfoWithModelData, defaultEnvInfo);
-
-      // Should show overall percentage
-      expect(output).toContain("47%");
-      // Should show week progress
-      expect(output).toContain("wk 75%");
-      // Should NOT show Sonnet-specific data or bottleneck indicator
-      expect(output).not.toContain("◇");
-      expect(output).not.toContain("▲");
-      expect(output).not.toContain("|");
-    });
-
-    it("smart mode shows Sonnet | Overall when using Sonnet", () => {
-      const config: LimitlineConfig = {
-        ...DEFAULT_CONFIG,
-        weekly: {
-          enabled: true,
-          viewMode: "smart",
-        },
-      };
-      const renderer = new Renderer(config);
-      const sonnetEnvInfo: EnvironmentInfo = {
-        ...defaultEnvInfo,
-        model: "Sonnet 4",
-      };
-      const output = renderer.render(defaultBlockInfo, weeklyInfoWithModelData, sonnetEnvInfo);
-
-      // Should show both Sonnet (7%) and Overall (47%) with separator
-      expect(output).toContain("7%");
-      expect(output).toContain("47%");
-      expect(output).toContain("|");
-      // Should show week progress
-      expect(output).toContain("wk 75%");
-    });
-
+    expect(output).toBe(
+      new Renderer(DEFAULT_CONFIG).render(defaultBlockInfo, defaultWeeklyInfo, defaultEnvInfo)
+    );
   });
 
-  describe("auth failure marker", () => {
+  it("shows -- on both budget segments with no data", () => {
     const noBlock: BlockInfo = { percentUsed: null, resetAt: null, timeRemaining: null, isRealtime: false };
     const noWeekly: WeeklyInfo = { ...defaultWeeklyInfo, percentUsed: null, isRealtime: false };
 
-    it("shows auth! in place of -- on both budget segments", () => {
-      const output = new Renderer(DEFAULT_CONFIG).render(noBlock, noWeekly, defaultEnvInfo, null, true);
-      expect(output.match(/auth!/g)).toHaveLength(2);
-    });
+    const output = new Renderer(DEFAULT_CONFIG).render(noBlock, noWeekly, defaultEnvInfo);
 
-    it("keeps -- when limitline auth is healthy", () => {
-      const output = new Renderer(DEFAULT_CONFIG).render(noBlock, noWeekly, defaultEnvInfo, null, false);
-      expect(output).toContain("--");
-      expect(output).not.toContain("auth!");
-    });
-
-    it("uses the marker in smart weekly view too", () => {
-      const config: LimitlineConfig = { ...DEFAULT_CONFIG, weekly: { enabled: true, viewMode: "smart" } };
-      const output = new Renderer(config).render(noBlock, noWeekly, defaultEnvInfo, null, true);
-      expect(output.match(/auth!/g)).toHaveLength(2);
-    });
-
-    it("still shows numbers (no marker) when usage data is present", () => {
-      const output = new Renderer(DEFAULT_CONFIG).render(defaultBlockInfo, defaultWeeklyInfo, defaultEnvInfo, null, true);
-      expect(output).toContain("25%");
-      expect(output).not.toContain("auth!");
-    });
+    expect(output.match(/--/g)).toHaveLength(2);
   });
 });
