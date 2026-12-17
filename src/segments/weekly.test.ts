@@ -1,24 +1,16 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { WeeklyProvider } from "./weekly.js";
-import type { OAuthUsageResponse } from "../utils/oauth.js";
+import type { Usage, UsageData } from "../utils/usage.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const window = (percentUsed: number, resetAt: Date) => ({
+const window = (percentUsed: number, resetAt: Date): UsageData => ({
   percentUsed,
   resetAt,
   isOverLimit: false,
 });
 
-const weeklyUsage = (
-  sevenDay: OAuthUsageResponse["sevenDay"],
-  models: Partial<Pick<OAuthUsageResponse, "sevenDayOpus" | "sevenDaySonnet">> = {}
-): OAuthUsageResponse => ({
-  fiveHour: null,
-  sevenDay,
-  sevenDayOpus: models.sevenDayOpus ?? null,
-  sevenDaySonnet: models.sevenDaySonnet ?? null,
-});
+const weeklyUsage = (sevenDay: Usage["sevenDay"]): Usage => ({ fiveHour: null, sevenDay });
 
 describe("WeeklyProvider", () => {
   let provider: WeeklyProvider;
@@ -33,71 +25,24 @@ describe("WeeklyProvider", () => {
 
       const result = provider.getWeeklyInfo(weeklyUsage(window(65, futureDate)));
 
-      expect(result.percentUsed).toBe(65);
-      expect(result.isRealtime).toBe(true);
-      expect(result.resetAt).toEqual(futureDate);
+      expect(result).toEqual({
+        percentUsed: 65,
+        resetAt: futureDate,
+        isRealtime: true,
+        weekProgressPercent: expect.any(Number),
+      });
       expect(result.weekProgressPercent).toBeGreaterThanOrEqual(0);
       expect(result.weekProgressPercent).toBeLessThanOrEqual(100);
-      expect(result.opusPercentUsed).toBeNull();
-      expect(result.sonnetPercentUsed).toBeNull();
     });
 
     it("returns null values and calculated week progress when usage has no sevenDay data", () => {
-      const result = provider.getWeeklyInfo({
-        fiveHour: window(25, new Date()),
-        sevenDay: null,
-        sevenDayOpus: null,
-        sevenDaySonnet: null,
-      });
+      const result = provider.getWeeklyInfo({ fiveHour: window(25, new Date()), sevenDay: null });
 
       expect(result.percentUsed).toBeNull();
       expect(result.resetAt).toBeNull();
       expect(result.isRealtime).toBe(false);
       expect(result.weekProgressPercent).toBeGreaterThanOrEqual(0);
       expect(result.weekProgressPercent).toBeLessThanOrEqual(100);
-    });
-
-    it("returns model-specific usage when Opus data is available", () => {
-      const futureDate = new Date(Date.now() + 5 * DAY_MS);
-
-      const result = provider.getWeeklyInfo(
-        weeklyUsage(window(47, futureDate), { sevenDayOpus: window(15, futureDate) })
-      );
-
-      expect(result.percentUsed).toBe(47);
-      expect(result.opusPercentUsed).toBe(15);
-      expect(result.sonnetPercentUsed).toBeNull();
-      expect(result.opusResetAt).toEqual(futureDate);
-      expect(result.sonnetResetAt).toBeNull();
-    });
-
-    it("returns model-specific usage when Sonnet data is available", () => {
-      const futureDate = new Date(Date.now() + 5 * DAY_MS);
-
-      const result = provider.getWeeklyInfo(
-        weeklyUsage(window(47, futureDate), { sevenDaySonnet: window(7, futureDate) })
-      );
-
-      expect(result.percentUsed).toBe(47);
-      expect(result.opusPercentUsed).toBeNull();
-      expect(result.sonnetPercentUsed).toBe(7);
-      expect(result.opusResetAt).toBeNull();
-      expect(result.sonnetResetAt).toEqual(futureDate);
-    });
-
-    it("returns all model-specific usage when both are available", () => {
-      const futureDate = new Date(Date.now() + 5 * DAY_MS);
-
-      const result = provider.getWeeklyInfo(
-        weeklyUsage(window(47, futureDate), {
-          sevenDayOpus: window(15, futureDate),
-          sevenDaySonnet: window(7, futureDate),
-        })
-      );
-
-      expect(result.percentUsed).toBe(47);
-      expect(result.opusPercentUsed).toBe(15);
-      expect(result.sonnetPercentUsed).toBe(7);
     });
 
     it("returns null values when there is no usage", () => {

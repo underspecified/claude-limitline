@@ -1,15 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { BlockProvider } from "./block.js";
-import type { OAuthUsageResponse } from "../utils/oauth.js";
+import type { Usage } from "../utils/usage.js";
 
-const withFiveHour = (
-  fiveHour: OAuthUsageResponse["fiveHour"]
-): OAuthUsageResponse => ({
-  fiveHour,
-  sevenDay: null,
-  sevenDayOpus: null,
-  sevenDaySonnet: null,
-});
+const withFiveHour = (fiveHour: Usage["fiveHour"]): Usage => ({ fiveHour, sevenDay: null });
 
 describe("BlockProvider", () => {
   let provider: BlockProvider;
@@ -48,8 +41,6 @@ describe("BlockProvider", () => {
       const result = provider.getBlockInfo({
         fiveHour: null,
         sevenDay: { percentUsed: 50, resetAt: new Date(), isOverLimit: false },
-        sevenDayOpus: null,
-        sevenDaySonnet: null,
       });
 
       expect(result.percentUsed).toBeNull();

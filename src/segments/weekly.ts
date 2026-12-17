@@ -1,16 +1,11 @@
 import { debug } from "../utils/logger.js";
-import type { OAuthUsageResponse } from "../utils/oauth.js";
+import type { Usage } from "../utils/usage.js";
 
 export interface WeeklyInfo {
   percentUsed: number | null;
   resetAt: Date | null;
   isRealtime: boolean;
   weekProgressPercent: number;
-  // Model-specific weekly limits
-  opusPercentUsed: number | null;
-  sonnetPercentUsed: number | null;
-  opusResetAt: Date | null;
-  sonnetResetAt: Date | null;
 }
 
 export class WeeklyProvider {
@@ -80,9 +75,9 @@ export class WeeklyProvider {
     return Math.round(progress);
   }
 
-  // `usage` is resolved once per render (see resolveUsage).
+  // `usage` comes from the stdin `rate_limits` (see usageFromRateLimits).
   getWeeklyInfo(
-    usage: OAuthUsageResponse | null,
+    usage: Usage | null,
     resetDay?: number,
     resetHour?: number,
     resetMinute?: number
@@ -96,36 +91,19 @@ export class WeeklyProvider {
         resetAt: null,
         isRealtime: false,
         weekProgressPercent: this.calculateWeekProgress(resetDay, resetHour, resetMinute),
-        opusPercentUsed: null,
-        sonnetPercentUsed: null,
-        opusResetAt: null,
-        sonnetResetAt: null,
       };
     }
-
-    const sevenDayOpus = usage.sevenDayOpus;
-    const sevenDaySonnet = usage.sevenDaySonnet;
 
     // Calculate week progress based on the window's reset time
     const weekProgressPercent = this.calculateWeekProgressFromResetTime(sevenDay.resetAt);
 
     debug(`Weekly segment: ${sevenDay.percentUsed}% used, resets at ${sevenDay.resetAt}`);
-    if (sevenDayOpus) {
-      debug(`Weekly Opus: ${sevenDayOpus.percentUsed}% used`);
-    }
-    if (sevenDaySonnet) {
-      debug(`Weekly Sonnet: ${sevenDaySonnet.percentUsed}% used`);
-    }
 
     return {
       percentUsed: sevenDay.percentUsed,
       resetAt: sevenDay.resetAt,
       isRealtime: true,
       weekProgressPercent,
-      opusPercentUsed: sevenDayOpus?.percentUsed ?? null,
-      sonnetPercentUsed: sevenDaySonnet?.percentUsed ?? null,
-      opusResetAt: sevenDayOpus?.resetAt ?? null,
-      sonnetResetAt: sevenDaySonnet?.resetAt ?? null,
     };
   }
 }

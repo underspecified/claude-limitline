@@ -27,10 +27,8 @@
     "showWeekProgress": true
   },
   "budget": {
-    "pollInterval": 15,
     "warningThreshold": 80
   },
   "theme": "dark",
-  "segmentOrder": ["directory", "git", "model", "block", "weekly"],
-  "showTrend": true
+  "segmentOrder": ["directory", "git", "model", "block", "weekly"]
 }

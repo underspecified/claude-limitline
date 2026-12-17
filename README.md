@@ -17,7 +17,7 @@ A powerline-style statusline for Claude Code showing real-time usage limits, git
 - **Git Branch** - Shows current branch with dirty indicator (●)
 - **Claude Model** - Displays the active model (Opus 4.5, Sonnet 4, etc.)
 - **Multiple Themes** - Dark, light, nord, gruvbox, tokyo-night, and rose-pine
-- **Real-time Tracking** - Uses Anthropic's OAuth usage API for accurate data
+- **No Network, No Credentials** - Reads usage from Claude Code's own statusline input
 - **Cross-Platform** - Works on Windows, macOS, and Linux
 
 ## Example Output
@@ -29,7 +29,7 @@ A powerline-style statusline for Claude Code showing real-time usage limits, git
 ## Prerequisites
 
 - **Node.js** 18.0.0 or higher
-- **Claude Code** CLI installed and authenticated (for OAuth token)
+- **Claude Code** signed in with a Claude.ai subscription (the budget segments need its `rate_limits`)
 - **Nerd Font** (recommended, for powerline symbols)
 
 ## Installation
@@ -92,16 +92,13 @@ Create a `claude-limitline.json` file in your Claude config directory (`~/.claud
     "enabled": true,
     "displayStyle": "text",
     "barWidth": 10,
-    "showWeekProgress": true,
-    "viewMode": "smart"
+    "showWeekProgress": true
   },
   "budget": {
-    "pollInterval": 15,
     "warningThreshold": 80
   },
   "theme": "dark",
-  "segmentOrder": ["directory", "git", "model", "block", "weekly"],
-  "showTrend": true
+  "segmentOrder": ["directory", "git", "model", "block", "weekly"]
 }
 ```
 
@@ -123,25 +120,9 @@ Create a `claude-limitline.json` file in your Claude config directory (`~/.claud
 | `weekly.displayStyle` | `"bar"` or `"text"` | `"text"` |
 | `weekly.barWidth` | Width of progress bar in characters | `10` |
 | `weekly.showWeekProgress` | Show week progress percentage | `true` |
-| `weekly.viewMode` | `"simple"` or `"smart"` | `"simple"` |
-| `budget.pollInterval` | Minutes between API calls | `15` |
 | `budget.warningThreshold` | Percentage to trigger warning color | `80` |
 | `theme` | Color theme name | `"dark"` |
 | `segmentOrder` | Array to customize segment order | `["directory", "git", "model", "block", "weekly"]` |
-| `showTrend` | Show ↑↓ arrows for usage changes | `true` |
-
-### Weekly View Modes
-
-The weekly segment supports two view modes for displaying usage limits:
-
-![Mode Preview](imgs/mode-preview.png)
-
-| Mode | Description | Example |
-|------|-------------|---------|
-| `simple` | Shows overall weekly usage only (default) | `○ 47% (wk 85%)` |
-| `smart` | Model-aware: shows Sonnet + Overall when using Sonnet | `◇7% \| ○47% (wk 85%)` |
-
-**Note:** Model-specific limits (Opus/Sonnet) are only available on certain subscription tiers. Smart mode shows only overall usage when using Opus/Haiku, and shows both Sonnet and overall when using Sonnet.
 
 ### Available Themes
 
@@ -166,58 +147,15 @@ The statusline displays the following segments (all configurable):
 
 ## How It Works
 
-claude-limitline retrieves data from two sources:
-
-1. **Hook Data (stdin)** - Claude Code passes JSON with model info, workspace, and session data
-2. **Usage API** - Fetches usage limits from Anthropic's OAuth usage endpoint
+Claude Code runs the statusline command on each update and passes it JSON on stdin: model info, workspace, context usage, and its own subscription usage, `rate_limits`. The git segment asks the local `git`; everything else comes from that JSON. claude-limitline makes no network call and reads no credential.
 
 ### Where the budget numbers come from
 
-The block and weekly segments read Claude Code's own `rate_limits` from the statusline stdin when it is present (`five_hour` and `seven_day`, each with `used_percentage` and `resets_at`). That path makes no network call and needs no credential, and it always matches the account the session runs on. It writes no usage cache, so trend arrows and the Sonnet figure in the `smart` weekly view stay empty on it.
+The block and weekly segments read `rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` and `resets_at`. They always match the account the session runs on.
 
-Each window is checked on its own. The percentage is clamped to 0–100, and a window whose `resets_at` has passed shows 0%, since it has rolled over. A window that is missing, non-numeric, or resets more than 8 days out falls back to the OAuth usage API below, and the other window still comes from stdin.
+Each window is checked on its own, and the percentage is clamped to 0–100. A window shows `--` when it is missing, non-numeric, resets more than 8 days out, or its `resets_at` has passed: Claude Code updates `rate_limits` only on an API response, so a window that reset while the session sat idle is unknown until the next reply.
 
-Claude Code sends `rate_limits` only in Claude.ai subscription sessions, from the session's first API response on. Before then, and in API-key sessions (`rate_limits: null`), both windows fall back. `auth!` and trend arrows appear only on a window that came from the fallback.
-
-### OAuth Token Location
-
-The tool automatically retrieves your OAuth token from Claude Code's credential storage:
-
-| Platform | Location |
-|----------|----------|
-| **macOS** | Keychain (`Claude Code-credentials` service) |
-| **Windows** | Credential Manager or `~/.claude/.credentials.json` |
-| **Linux** | secret-tool (GNOME Keyring) or `~/.claude/.credentials.json` |
-
-> **Note:** On macOS, the token is read directly from the system Keychain where Claude Code stores it. No additional configuration is needed—just make sure you're logged into Claude Code (`claude --login`).
-
-### Long-lived credential (recommended — survives past ~8h)
-
-Claude Code's keychain token rotates roughly every 8 hours, and Claude Code does
-**not** write each in-session refresh back to disk — so the keychain copy that
-this statusline reads goes stale between logins, and the usage segments fall
-back to `--` until the next Claude Code restart/login.
-
-To make usage data persist indefinitely, give limitline its **own** OAuth
-credential via a one-time authorization:
-
-```bash
-node limitline-auth.mjs
-```
-
-This runs the standard Claude OAuth flow (opens a browser, you approve, paste
-the code back), requesting the `user:profile` scope the usage endpoint needs.
-It writes `~/.claude/claude-limitline-credentials.json` (mode `0600`) with its
-own access **and** refresh token — an authorization independent of `claude
-/login`, so limitline refreshing it never disturbs your Claude Code session.
-
-When present, this credential takes precedence over the keychain. limitline
-self-refreshes it (~every 8h) using its own refresh token, so the budget keeps
-showing real numbers without any further logins. A failed refresh backs off
-exponentially (10 min, doubling, up to a day). If refreshes have failed for a
-day and there's no usage data, the budget segments show `auth!` instead of
-`--`. When that happens, the refresh token has been revoked or has expired:
-re-run `node limitline-auth.mjs` to re-seed it.
+Claude Code sends `rate_limits` only in Claude.ai subscription sessions, from the session's first API response on. So a new session shows `--` until its first reply, and an API-key session (`rate_limits: null`) always shows `--`.
 
 ## Development
 
@@ -231,7 +169,7 @@ npm run dev      # Watch mode
 
 ## Testing
 
-The project uses [Vitest](https://vitest.dev/) for testing with 170 tests covering config loading, themes, segments, utilities, and rendering.
+The project uses [Vitest](https://vitest.dev/) for testing with 186 tests covering config loading, themes, segments, utilities, and rendering.
 
 ```bash
 npm test              # Run tests once
@@ -244,15 +182,16 @@ npm run test:coverage # Coverage report
 | File | Tests | Coverage |
 |------|-------|----------|
 | `src/config/loader.test.ts` | 7 | Config loading, merging, fallbacks |
-| `src/themes/index.test.ts` | 37 | Theme retrieval, color validation |
-| `src/segments/block.test.ts` | 8 | Block segment, time calculations |
-| `src/segments/weekly.test.ts` | 13 | Weekly segment, week progress |
-| `src/utils/oauth.test.ts` | 19 | API responses, caching, trends, macOS keychain |
+| `src/themes/index.test.ts` | 43 | Theme retrieval, color validation |
+| `src/segments/block.test.ts` | 5 | Block segment, time calculations |
+| `src/segments/weekly.test.ts` | 8 | Weekly segment, week progress |
+| `src/utils/usage.test.ts` | 21 | Budget windows from stdin `rate_limits` |
 | `src/utils/claude-hook.test.ts` | 21 | Model name formatting |
 | `src/utils/environment.test.ts` | 20 | Git branch, directory detection |
 | `src/utils/terminal.test.ts` | 13 | Terminal width, ANSI handling |
 | `src/utils/logger.test.ts` | 8 | Debug/error logging |
-| `src/renderer.test.ts` | 24 | Segment rendering, ordering, view modes |
+| `src/renderer.test.ts` | 24 | Segment rendering, ordering |
+| `src/offline.test.ts` | 16 | No source file calls the network or reads a credential |
 
 ## Debug Mode
 
@@ -281,11 +220,11 @@ The model is passed via stdin from Claude Code. If running standalone, pipe in h
 echo '{"model":{"id":"claude-opus-4-5-20251101"}}' | claude-limitline
 ```
 
-### "No data" or empty output
+### Budget segments show `--`
 
-1. **Check OAuth token**: Make sure you're logged into Claude Code (`claude --login`)
-2. **Check credentials file**: Verify `~/.claude/.credentials.json` exists
-3. **Enable debug mode**: Run with `CLAUDE_LIMITLINE_DEBUG=true`
+1. **New session**: the numbers appear after the session's first reply
+2. **API-key session**: Claude Code sends no `rate_limits` there, so the budget stays `--`
+3. **Enable debug mode**: Run with `CLAUDE_LIMITLINE_DEBUG=true` to see the stdin JSON
 
 ### Git branch not showing
 

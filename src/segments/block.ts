@@ -1,5 +1,5 @@
 import { debug } from "../utils/logger.js";
-import type { OAuthUsageResponse } from "../utils/oauth.js";
+import type { Usage } from "../utils/usage.js";
 
 export interface BlockInfo {
   percentUsed: number | null;
@@ -9,8 +9,8 @@ export interface BlockInfo {
 }
 
 export class BlockProvider {
-  // `usage` is resolved once per render (see resolveUsage).
-  getBlockInfo(usage: OAuthUsageResponse | null): BlockInfo {
+  // `usage` comes from the stdin `rate_limits` (see usageFromRateLimits).
+  getBlockInfo(usage: Usage | null): BlockInfo {
     const fiveHour = usage?.fiveHour;
     if (!fiveHour) {
       debug("No block usage data available");

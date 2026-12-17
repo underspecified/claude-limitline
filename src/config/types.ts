@@ -17,15 +17,11 @@ export interface BlockSegmentConfig extends SegmentConfig {
   showTimeRemaining?: boolean;
 }
 
-export type WeeklyViewMode = "simple" | "smart";
-
 export interface WeeklySegmentConfig extends SegmentConfig {
   showWeekProgress?: boolean;
-  viewMode?: WeeklyViewMode;  // default "simple"
 }
 
 export interface BudgetConfig {
-  pollInterval?: number; // minutes between API calls (default 15)
   resetDay?: number;     // 0=Sunday, 1=Monday, ..., 6=Saturday
   resetHour?: number;    // 0-23
   resetMinute?: number;  // 0-59
@@ -53,7 +49,6 @@ export interface LimitlineConfig {
   budget?: BudgetConfig;
   theme?: string;
   segmentOrder?: SegmentName[];     // Custom order for segments
-  showTrend?: boolean;              // Show ↑↓ trend arrows for usage
 }
 
 export const DEFAULT_CONFIG: LimitlineConfig = {
@@ -83,16 +78,13 @@ export const DEFAULT_CONFIG: LimitlineConfig = {
     displayStyle: "text",
     barWidth: 10,
     showWeekProgress: true,
-    viewMode: "simple",
   },
   context: {
     enabled: true,
   },
   budget: {
-    pollInterval: 15,
     warningThreshold: 80,
   },
   theme: "dark",
   segmentOrder: ["directory", "git", "model", "block", "weekly"],
-  showTrend: true,
 };
